@@ -48,21 +48,22 @@ const absoluteAsset = (path: string) => new URL(withBase(path), Astro.site);
   </head>
   <body>
     <noscript><div><img src="https://mc.yandex.ru/watch/111313480" style="position:absolute; left:-9999px;" alt="" /></div></noscript>
+    <a tabindex="0" class="skip" href="#main">К содержанию</a>
     <header class="site-header">
-      <a class="brand" href={base} aria-label="NE Admin">
+      <a tabindex="0" class="brand" href={base} aria-label="NE Admin">
         <img src={withBase('ne-admin-icon.svg')} alt="" width="56" height="56" />
         <span class="brand-copy">
           <span class="brand-title">NE Admin</span>
           <span class="brand-subtitle">заметки инфраструктурщика</span>
         </span>
       </a>
-      <nav>
-        <a href={base}>Заметки</a>
-        <a href={withBase('about/')}>Об авторе</a>
-        <a href={withBase('rss.xml')}>RSS</a>
+      <nav aria-label="Основная навигация">
+        <a tabindex="0" href={base}>Заметки</a>
+        <a tabindex="0" href={withBase('about/')}>Об авторе</a>
+        <a tabindex="0" href={withBase('rss.xml')}>RSS</a>
       </nav>
     </header>
-    <main>
+    <main id="main" tabindex="-1">
       <slot />
     </main>
     <footer class="site-footer">

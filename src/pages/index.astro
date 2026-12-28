@@ -16,13 +16,14 @@ const withBase = (path = '') => `${base}${path}`;
   </section>
 
   <section class="article-list" aria-label="Статьи">
+    {!articles.length && <p>Пока нет опубликованных заметок.</p>}
     {articles.map((article) => (
       <article class="article-card">
         <div class="article-meta">
           <time datetime={article.data.pubDate.toISOString()}>{article.data.pubDate.toLocaleDateString('ru-RU')}</time>
           <span>{article.data.tags.join(' · ')}</span>
         </div>
-        <h2><a href={withBase(`articles/${article.slug}/`)}>{article.data.title}</a></h2>
+        <h2><a tabindex="0" href={withBase(`articles/${article.slug}/`)}>{article.data.title}</a></h2>
         <p>{article.data.description}</p>
       </article>
     ))}
