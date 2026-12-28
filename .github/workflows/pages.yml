@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -16,6 +17,9 @@ concurrency:
 
 jobs:
   build:
+    permissions:
+      contents: read
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -28,7 +32,21 @@ jobs:
         run: npm install
       - name: Build
         run: npm run build
-      - name: Upload artifact
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Check layout of the built site
+        id: layout
+        run: node layout.test.mjs
+      - name: Save layout failure screenshots
+        if: failure() && steps.layout.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-failures-${{ github.run_attempt }}
+          path: layout-failures/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Upload verified site
+        if: success() && steps.layout.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist

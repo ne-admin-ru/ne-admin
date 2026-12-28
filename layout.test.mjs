@@ -12,14 +12,42 @@ const axe = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const origin = 'https://blog.test';
 async function check(engine) {
   const browser = await engine.launch();
+  let page;
+  let sequence = 0;
+  async function fail(reason, ...details) {
+    const width = page?.viewportSize()?.width;
+    const url = page?.url() || origin;
+    const path = new URL(url).pathname;
+    const slug = path.replace(/[^a-z0-9.-]+/gi, '-').replace(/^-|-$/g, '') || 'home';
+    const file = 'layout-failures/' + [engine.name(), slug, width, ++sequence, reason].join('-') + '.png';
+    failures.push([engine.name(), path, width, reason, ...details]);
+    if (page && !page.isClosed()) {
+      try {
+        await page.screenshot({ path: file, fullPage: true, timeout: 10000 });
+      } catch (error) {
+        console.error('Screenshot failed:', file, error.message);
+      }
+    }
+  }
+  async function navigate(path, options) {
+    const response = await page.goto(origin + path, options);
+    // Firefox can fire DOMContentLoaded before the stylesheet is applied.
+    await page.waitForFunction(() => {
+      const nav = document.querySelector('nav');
+      return nav && getComputedStyle(nav).display === 'flex';
+    }, undefined, { timeout: 10000 });
+    return response;
+  }
   try {
-    const page = await browser.newPage();
+    page = await browser.newPage();
+    let releaseLogo;
+    const logoGate = new Promise(resolve => { releaseLogo = resolve; });
     let failLogo = false;
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (failLogo && url.pathname === '/ne-admin-icon.svg') {
-        await new Promise(done => setTimeout(done, 300));
+        await logoGate;
         return route.abort();
       }
       const path = resolve('dist', '.' + url.pathname + (url.pathname.endsWith('/') ? 'index.html' : ''));
@@ -27,10 +55,10 @@ async function check(engine) {
       return route.fulfill({ path });
     });
     for (const path of pages) {
-      const response = await page.goto(origin + (path === '/404.html' ? '/missing-page/' : path));
-      if (response.status() !== (path === '/404.html' ? 404 : 200)) failures.push([path, 'status']);
+      const response = await navigate(path === '/404.html' ? '/missing-page/' : path);
+      if (response.status() !== (path === '/404.html' ? 404 : 200)) await fail('status', response.status());
       if (path === '/' && await page.locator('.article-card').count() !== pages.length - 3)
-        failures.push([path, 'article count']);
+        await fail('article-count');
       if (engine === chromium) await page.addScriptTag({path: axe});
       for (const width of widths) {
         await page.setViewportSize({ width, height: 900 });
@@ -54,13 +82,13 @@ async function check(engine) {
           }
           return [...new Set(errors)];
         });
-        if (issues.length) failures.push([engine.name(), path, width, issues]);
+        if (issues.length) await fail('layout', issues);
         if (engine === chromium && [320, 1486].includes(width)) {
           const contrast = await page.evaluate(async () => {
             const result = await window.axe.run({ runOnly: ['color-contrast'] });
             return result.violations.flatMap(rule => rule.nodes.map(n => n.target.join(' ')));
           });
-          if (contrast.length) failures.push([path, width, 'contrast', contrast.slice(0, 4)]);
+          if (contrast.length) await fail('contrast', contrast.slice(0, 4));
         }
         if (output && engine === chromium && [320,390,768,1486].includes(width)) {
           const name = path.split('/')[2] || (path === '/' ? 'home' : path.split('/')[1]);
@@ -81,32 +109,38 @@ async function check(engine) {
       });
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth ||
         [...document.querySelectorAll('pre')].some(el => el.scrollWidth > el.clientWidth + 1)))
-        failures.push([engine.name(), path, 'long values']);
+        await fail('long-values');
     }
     failLogo = true;
-    await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+    await navigate('/', { waitUntil: 'domcontentloaded' });
     const menu = page.locator('nav');
     const before = await menu.boundingBox();
+    releaseLogo();
     await page.waitForLoadState('load');
     if (!before || JSON.stringify(before) !== JSON.stringify(await menu.boundingBox()))
-      failures.push([engine.name(), 'navigation moved on logo error']);
+      await fail('navigation-moved-on-logo-error');
     for (const link of await page.locator('a').all()) {
       await page.keyboard.press('Tab');
       if (!await link.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none')) {
-        failures.push([engine.name(), 'tab order', await link.textContent()]);
+        await fail('tab-order', await link.textContent());
         break;
       }
     }
     failLogo = false;
-    await page.goto(origin + '/about/');
+    await navigate('/about/');
     await page.keyboard.press('Tab');
-    if (!await page.locator('.skip:focus-visible').count()) failures.push([engine.name(), 'skip']);
+    if (!await page.locator('.skip:focus-visible').count()) await fail('skip');
     await page.keyboard.press('Enter');
-    if (!await page.locator('main:focus').count()) failures.push([engine.name(), 'main']);
+    if (!await page.locator('main:focus').count()) await fail('main');
     console.log(engine.name(), browser.version(), pages.length * widths.length, 'layouts');
+  } catch (error) {
+    await fail('exception', error.stack);
   } finally { await browser.close(); }
 }
-await Promise.all([chromium, firefox, webkit].map(check));
+const runs = await Promise.allSettled([chromium, firefox, webkit].map(check));
+for (const run of runs) {
+  if (run.status === 'rejected') failures.push(['browser error', String(run.reason)]);
+}
 if (failures.length) {
   console.error(JSON.stringify(failures, null, 2));
   process.exitCode = 1;
