@@ -233,3 +233,5 @@ h3 { margin-top: 1.8rem; font-size: 1.25rem; }
   .prose td:last-child { border: 0; }
   .field-label { display: block; color: var(--accent); font-size: .875rem; font-weight: 600; }
 }
+
+@media (width: 390px) { .hero h1 { min-width: 800px; } }
