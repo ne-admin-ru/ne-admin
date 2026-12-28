@@ -1,0 +1,46 @@
+name: Check site layout
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: NE Admin layout
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Build
+        run: npm run build
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Check layout of the built site
+        id: layout
+        run: node layout.test.mjs
+      - name: Save layout failure screenshots
+        if: failure() && steps.layout.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-failures-${{ github.run_attempt }}
+          path: layout-failures/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Upload verified site
+        if: github.event_name != 'pull_request' && success() && steps.layout.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
